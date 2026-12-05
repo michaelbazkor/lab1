@@ -1,0 +1,403 @@
+% HW2 report skeleton (course 00940290).
+%
+% What is in here: the structure the assignment asks for, and the parts that come straight
+% from the code and its output: equations, tables of numbers, the score histogram.
+% What is NOT in here: report prose. The course does not permit a model to generate or
+% rewrite report text, so every paragraph, caption and explanation is left as a red
+% \WRITE{...} placeholder for the group.
+%
+% Yellow \note{...} boxes hold facts from the workspace run (2026-12-05) to help you write.
+% They are not report text: turn them off with \notesfalse before submitting.
+% The equations, tables and figure were produced with Claude's help: declare that in the
+% AI Use Statement.
+%
+% Limit: at most 6 pages for both questions, including figures and tables; the AI Use
+% Statement does not count. Check the syllabus for the required formatting.
+
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\setlist{nosep}
+
+% ---- switches -------------------------------------------------------------
+\newif\ifnotes
+\notestrue      % \notesfalse hides every yellow note and the appendix pool
+\newcommand{\WRITE}[1]{\textcolor{red}{[\textbf{Group writes:} #1]}}
+\newcommand{\note}[1]{\ifnotes\par\smallskip\noindent\colorbox{yellow!25}{\parbox{\dimexpr\linewidth-2\fboxsep}{\footnotesize\textbf{Note (delete):} #1}}\par\smallskip\fi}
+\newcommand{\ind}[1]{\mathbf{1}\!\left[#1\right]}
+\newcommand{\pid}[1]{\texttt{#1}}
+
+\title{Data Collection and Management Lab (00940290) --- HW2}
+\author{Name 1 (ID) \and Name 2 (ID) \and Name 3 (ID) \and Name 4 (ID)}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+% ==========================================================================
+\section{City Score}
+\note{Page budget: about 3 pages for Q1 and 3 for Q2. Q1 belongs to the teammates; only the
+headings the assignment asks for are here.}
+
+\subsection{1a. Definition of the score}
+\paragraph{Equations.} \WRITE{the score and its parts, as equations}
+\paragraph{Legend.} \WRITE{every symbol, with its field in Airbnb and in Booking}
+\paragraph{Assumptions and discussion.} \WRITE{why each term reflects city quality; why the
+two fields measure the same thing; transformations; missing values; city-name matching;
+minimum number of listings}
+
+\subsection{1b. Examining the score}
+\WRITE{distribution plot; correlation heatmap of the components; leave-one-component-out
+change in ranking; discussion; changes made and the plots that changed}
+
+\subsection{1c. Comparing the two sources}
+\WRITE{rank correlation; histogram of $|\Delta\text{rank}|$ with its mean; violin plots;
+rank-vs-rank scatter with the top-3 differences and the Pareto front; discussion}
+
+% ==========================================================================
+\section{Data Integration}
+
+\subsection{Pipeline}
+\WRITE{short overview: what the pipeline does, in order}
+
+\paragraph{Data preparation.}
+\WRITE{how each source was cleaned and which fields were used}
+\note{
+\begin{itemize}
+\item Airbnb: every column is a string. Our 2{,}060 ids map to 2{,}326 rows (196 ids $\times2$,
+  17 $\times3$, up to $\times7$); duplicates share title and coordinates and differ in the URL domain
+  (.com/.ca/.de). Kept one row per id: has coordinates, has a title, then the smallest URL.
+\item Airbnb name = \texttt{listing\_title} (the host's title, same in every locale, cut at about 50
+  characters). If the title is $\ge 49$ characters, the last token is dropped.
+\item Room flag: \texttt{description\_items[0]} starts with \emph{Private room / Room / Shared room
+  / Privatzimmer / Zimmer / Hotelzimmer}. All 8 room listings in the labeled sample are labeled no match.
+\item Booking: latitude is \texttt{coordinates.lan}. \texttt{title} is null for 68{,}174 of 197{,}800
+  rows within 300\,m of our listings (34\%), so the name falls back to the URL slug
+  (\texttt{/hotel/de/oasis-08.html} $\to$ ``oasis 08''). Guest capacities from
+  \texttt{availability[].max\_number\_of\_guests}, falling back to the string field
+  \texttt{"max\_number\_of guests"}. 3{,}092 Booking rows have no coordinates.
+\item Normalisation (built-in functions only): lower case; accent folding; drop
+  ``(updated prices 2025)'' and partner codes such as ``(294204)''; split digits from letters
+  (\texttt{whg5} $\to$ \texttt{whg 5}); keep \texttt{[a-z0-9]}; drop the Booking \texttt{city} tokens from both names.
+\end{itemize}}
+
+\paragraph{Candidate generation.}
+Each point gets the grid cell $c(p)=\big(\lfloor \mathrm{lat}_p/0.01\rfloor,\ \lfloor \mathrm{lon}_p/0.01\rfloor\big)$.
+For a listing $a$,
+\begin{equation}
+\mathcal{C}_0(a)=\Big\{\, b \;:\; c(b)\in c(a)+\{-1,0,1\}^2,\ \ d(a,b)\le R \Big\},\qquad R=250\ \text{m},
+\end{equation}
+where $d$ is the haversine distance,
+$d(a,b)=2r\arcsin\sqrt{\sin^2\!\frac{\Delta\phi}{2}+\cos\phi_a\cos\phi_b\sin^2\!\frac{\Delta\lambda}{2}}$, with $r=6{,}371$\,km.
+
+\WRITE{why blocking on location, why this radius, why the grid}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{@{}rrrrrrc@{}}
+\toprule
+radius & pairs & mean / listing & median & max & listings with 0 & true pairs kept \\
+\midrule
+50 m   & 16{,}139  & 7.8   & 2    & 227   & 724 & 19/30 \\
+100 m  & 44{,}441  & 21.6  & 11   & 702   & 366 & 25/30 \\
+150 m  & 80{,}243  & 39.0  & 24   & 997   & 211 & 30/30 \\
+200 m  & 115{,}989 & 56.3  & 36   & 1{,}138 & 159 & 30/30 \\
+300 m  & 197{,}800 & 96.0  & 61.5 & 1{,}353 & 118 & 30/30 \\
+1 km   & 916{,}235 & 444.8 & 253  & 3{,}016 & 26  & 30/30 \\
+\bottomrule
+\end{tabular}
+\caption{\WRITE{caption}}
+\label{tab:radius}
+\end{table}
+\note{Table~\ref{tab:radius} is the exploration over all 2{,}060 ids (labeled + unlabeled).
+Final run, unlabeled 2{,}000 at $R=250$\,m: 148{,}267 candidate pairs out of
+$2{,}000\times3{,}236{,}299 = 6{,}472{,}598{,}000$ (reduction ratio 0.999977); mean 74.1, median 48,
+max 1{,}217 per listing; 131 listings with no candidate. Labeled true pairs: max 118.7\,m, median 23.6\,m,
+30/30 kept. A cell is $\approx1.11$\,km north--south, and east--west $1.11\cos(\mathrm{lat})$\,km,
+so the $3\times3$ neighbourhood covers 250\,m for $|\mathrm{lat}|\le 77^\circ$.
+No \texttt{.cache()} on serverless; the idf table is computed once over all Booking names.}
+
+\paragraph{Pair features.}
+Let $A$ be the set of tokens of the Airbnb name and $B$ the tokens of the Booking name, both
+normalised and without city tokens. Token weights are inverse document frequencies over all
+$N_B=3{,}236{,}299$ Booking names (those with coordinates):
+\begin{equation}
+w(t)=\ln\frac{N_B+1}{\mathrm{df}(t)+1}\quad\big(w(t)=\ln(N_B+1)\text{ if } t \text{ never occurs}\big),
+\qquad W(X)=\sum_{t\in X} w(t).
+\end{equation}
+\begin{align}
+\mathrm{cont}(a,b) &= \frac{W(A\cap B)}{\min\{W(A),\,W(B)\}}, &
+\mathrm{jac}(a,b) &= \frac{W(A\cap B)}{W(A)+W(B)-W(A\cap B)}, &
+\mathrm{tri}(a,b) &= \frac{|G(A)\cap G(B)|}{|G(A)\cup G(B)|},
+\end{align}
+where $G(X)$ is the set of character 3-grams of the tokens of $X$ joined by spaces, with a space added
+at each end. Further:
+$g(a,b)=\ind{\text{guests}_a\in \text{Cap}_b}$ (the Airbnb guest count is one of the Booking
+capacities), $m(b)=\ind{|\text{room types}_b|=2}$.
+
+\WRITE{why each signal; why idf weights; why both containment and Jaccard}
+\note{Ranking each listing's candidates ($\le300$\,m) by name similarity puts the true match first in
+29/30 pairs (exception: Montreuil, French title). Guests equal one of the Booking capacities in 29/30
+true pairs (exception: Rothtraut, 2 vs 4). Considered and dropped: a bedroom-count check
+(disagrees in 3 of about 15 checkable true pairs: La Clusaz, Melaka, Tropea).}
+
+\paragraph{Hard rules.} A candidate is removed when any of the following holds.
+$N_X$ = numeric tokens of $X$; $U_A\subseteq N_A$ = Airbnb numbers not followed by a quantity word
+(br, bed, pax, zimmer, m2, \dots); $L_X$ = single letters next to a number, other than
+\{a, e, i, o, y, x, p, m\}.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+ & condition & why (group) \\
+\midrule
+R1 room          & the Airbnb listing is a room (\texttt{description\_items[0]})          & \WRITE{} \\
+R2 numbers       & $N_A\neq\emptyset \wedge N_B\neq\emptyset \wedge N_A\not\subseteq N_B \wedge N_B\not\subseteq N_A$ & \WRITE{} \\
+R3 unit letters  & $L_A\neq\emptyset \wedge L_B\neq\emptyset \wedge L_A\cap L_B=\emptyset$ & \WRITE{} \\
+R4 missing unit  & $U_A\neq\emptyset \wedge N_B=\emptyset$                                 & \WRITE{} \\
+R5 hotel/complex & $|\text{room types}_b|\ge 3$                                           & \WRITE{} \\
+\bottomrule
+\end{tabularx}
+\caption{\WRITE{caption}}
+\label{tab:rules}
+\end{table}
+\note{Examples from the labeled sample: Wildgans Classic 249 vs 247/246, Ocean Club 206 vs 406/106,
+Baltischer Hof 27 vs 23, Mountainback 120 vs 12 (R2); Ocean Village Club F17 vs D17 (R3, changed
+1 unlabeled decision); Makarska Beach Apartment Mara A5 vs ``Beach Apartment Makarska'', 2\,m apart,
+guests equal, labeled none. Adding R4 and R5 moved the labeled F1 from 0.885 to 0.915 (Ocean Club 206 and
+Makarska Mara A5 fixed) and cut unlabeled matches from 381 to 348.}
+
+\paragraph{Score and decision.} $\mathcal{C}(a)$ is $\mathcal{C}_0(a)$ without the candidates removed by R1--R5.
+\begin{equation}
+S(a,b)=0.4\,\mathrm{cont}+0.3\,\mathrm{jac}+0.3\,\mathrm{tri}+0.15\,g(a,b)-0.10\,m(b)-0.10\,\frac{d(a,b)}{R}.
+\end{equation}
+The best candidate $b^*(a)$ is the first of $\mathcal{C}(a)$ in the order
+$\big(S\downarrow,\ \text{reviews}_b\downarrow,\ d\uparrow,\ \texttt{hotel\_id}\uparrow\big)$.
+With $k(b)$ the sorted tokens of $B$ (the Booking name without city),
+\begin{gather}
+\rho(a)=\max\big\{S(a,b)\;:\;b\in\mathcal{C}(a),\ k(b)\neq k(b^*)\big\}\quad(0\text{ if the set is empty}),\\
+\mathrm{match}(a)=\begin{cases} b^*(a) & \text{if } S(a,b^*)\ge T \ \wedge\ S(a,b^*)-\rho(a)\ge M,\\
+\text{no match} & \text{otherwise,}\end{cases}\qquad T=0.75,\ M=0.10.
+\end{gather}
+
+\WRITE{how a match is decided, how ties and Booking duplicates are handled, why a margin}
+\note{Same-named candidates are treated as one property listed twice on Booking (e.g.\ ``Amelia South''
+$\times2$, ``73-819 New Studio UWS'' $\times2$, ``Marina Sunset West'' $\times2$), so they do not count
+as rivals; the most reviewed is kept. The margin protects against twins: Flexhome Townhome M2b
+(top M8 at 0.962, rival 0.867 $\to$ no match); KOZI Square LV5A (1.096 vs 1.004). Deterministic: no
+random step, and the CSV was identical in the local and the workspace runs.}
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l l X@{}}
+\toprule
+parameter & value & evidence \\
+\midrule
+$R$ & 250 m & true pairs $\le118.7$\,m; 30/30 kept from 150\,m (Table~\ref{tab:radius}) \\
+grid cell & $0.01^\circ$ & $3\times3$ cells cover $R$ for $|\mathrm{lat}|\le77^\circ$ \\
+name weights & 0.4 / 0.3 / 0.3 & \WRITE{} \\
+$g$, $m$, distance & $+0.15$, $-0.10$, $-0.10$ & guests match in 29/30 true pairs; \WRITE{} \\
+$T$, $M$ & 0.75, 0.10 & labeled F1 0.915 for $T=0.75$, $M\in[0,0.10]$ (Table~\ref{tab:sens}) \\
+R5 & $\ge3$ room types & \WRITE{} \\
+\bottomrule
+\end{tabularx}
+\caption{\WRITE{caption}}
+\label{tab:params}
+\end{table}
+
+\paragraph{Results.}
+\WRITE{results on the labeled sample and on the unlabeled set; what the sensitivity table and the
+histogram show}
+
+\begin{table}[h]
+\centering\small
+\begin{minipage}[t]{0.42\linewidth}\centering
+\begin{tabular}{@{}lr@{}}
+\toprule
+decision (unlabeled 2{,}000) & listings \\
+\midrule
+no candidate within 250\,m & 131 \\
+listing is a room (R1)      & 183 \\
+all candidates fail R2--R5  & 219 \\
+best score $<T$             & 1{,}090 \\
+rival within $M$            & 30 \\
+\textbf{matched}            & \textbf{347} \\
+\bottomrule
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.55\linewidth}\centering
+\begin{tabular}{@{}l|rrrrr@{}}
+\toprule
+$T\backslash M$ & 0.00 & 0.05 & 0.10 & 0.15 & 0.20 \\
+\midrule
+0.60 & 0.892 & 0.921 & 0.921 & 0.903 & 0.903 \\
+0.65 & 0.857 & 0.885 & 0.885 & 0.867 & 0.867 \\
+0.70 & 0.857 & 0.885 & 0.885 & 0.867 & 0.867 \\
+0.75 & 0.915 & 0.915 & \textbf{0.915} & 0.897 & 0.897 \\
+0.80 & 0.897 & 0.897 & 0.897 & 0.877 & 0.877 \\
+0.85 & 0.893 & 0.893 & 0.893 & 0.873 & 0.873 \\
+0.90 & 0.852 & 0.852 & 0.852 & 0.830 & 0.830 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\caption{\WRITE{caption: left = why each unlabeled listing was or was not matched; right = labeled F1 over $T\times M$}}
+\label{tab:sens}
+\end{table}
+\note{Labeled sample (60 listings, 30 matched): precision 0.931, recall 0.900, F1 0.915
+(TP 27, FP 2, FN 3). Unlabeled: 347 of 2{,}000 matched (17\%). The labeled sample is enriched
+with matches; the hidden set has far fewer. Tuning was stopped on purpose: F1 stays at 0.83--0.92
+over the whole grid, so 60 labels cannot pick a best value. Histogram: no empty gap at the
+threshold; non-matches peak near 0.1--0.5, near-exact names go above 1.0.}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\linewidth]{figures/q2_score_hist.png}
+\caption{\WRITE{caption}}
+\label{fig:hist}
+\end{figure}
+
+% --------------------------------------------------------------------------
+\subsection{Error analysis}
+\WRITE{intro: the matcher got 5 of the 60 labeled listings wrong; the other 5 cases come from the
+least-sure unlabeled decisions, and how you chose them}
+
+\begin{table}[h]
+\centering\scriptsize
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\linewidth}{@{}r l l p{3.9cm} c X X@{}}
+\toprule
+\# & listing & error & Airbnb title / Booking name & $S$ ($\rho$) & why it failed & what would fix it \\
+\midrule
+1 & \pid{1262110098198429389} & missed & Pleasant and fully equipped studio in Montreuil - II \newline / Studio agréable et tout équipé à Montreuil - II & 0.223 & \WRITE{} & \WRITE{} \\
+2 & \pid{32985851} & missed & East Zion Glamping Tent \#9 w/ AC and Private Bath \newline / Glamping Tent \#9 with AC and Private Bath 2 Queens & 0.643 (0.344) & \WRITE{} & \WRITE{} \\
+3 & \pid{555644034833092566} & missed & Happy Lloret. Touch the sea with your hand. \newline / Happy LLoret & 0.634 (0.150) & \WRITE{} & \WRITE{} \\
+4 & \pid{32323946} & invented & Luxury Apartments Rova - Dana Apartment \newline / Rova Apartment & 0.807 (0.327) & \WRITE{} & \WRITE{} \\
+5 & \pid{52979132} & invented & Oasis 08 \newline / oasis 08 (URL slug) & 1.149 (0.380) & \WRITE{} & \WRITE{} \\
+\midrule
+6  & & & & & \WRITE{} & \WRITE{} \\
+7  & & & & & \WRITE{} & \WRITE{} \\
+8  & & & & & \WRITE{} & \WRITE{} \\
+9  & & & & & \WRITE{} & \WRITE{} \\
+10 & & & & & \WRITE{} & \WRITE{} \\
+\bottomrule
+\end{tabularx}
+\caption{\WRITE{caption: rows 1--5 labeled, 6--10 unlabeled cases the group judges wrong}}
+\label{tab:errors}
+\end{table}
+
+\note{Facts per labeled case (workspace run):
+\begin{enumerate}
+\item True 12910960 (French title). Airbnb title is 52 characters, so ``ii'' was dropped as a cut-off
+  token; ``montreuil'' removed as the city. Score of the true pair 0.223 (cont 0.11, jac 0.05, tri 0.16),
+  87\,m, guests match. The best candidate was another listing, 12359738 ``studio cosy proche paris
+  montreuil'' (0.245), below $T$.
+\item True 12966438, and it was the best candidate (rival 0.344); only $T$ rejected it. 119\,m apart
+  (the farthest true pair; distance term $-0.048$), guests 5 = 5. Title is 49 characters, so ``bath''
+  dropped; extra ``east zion'' on Airbnb and ``2 queens'' on Booking. cont 0.63, jac 0.46, tri 0.50.
+\item True 5639970, best candidate (rival 0.150). The city token ``lloret'' is removed from both names,
+  so the Booking name becomes just ``happy'': cont 1.0 but jac 0.15, tri 0.15. 15\,m, guests 4 = 4.
+\item Predicted 8305196 ``Rova Apartment'', labeled none. 60\,m, guests 4 = 4, one room type.
+  ``Rova'' is the complex name; ``Dana'' (the unit) does not appear on Booking.
+\item Predicted 7882905: Booking title null, slug \texttt{oasis-08}; 3\,m, guests 2 = 2. Labeled none.
+  A suspected label error, found during exploration (\texttt{l\_oasis.py}).
+\end{enumerate}
+For rows 6--10, see the pool of least-sure unlabeled decisions in the appendix (also in the notebook output).}
+
+% --------------------------------------------------------------------------
+\subsection{Discussion}
+\paragraph{Failures we chose to live with.} \WRITE{}
+\paragraph{Evaluating without labels.} \WRITE{}
+\note{Measurements already in the notebook that may help: decision-reason counts
+(Table~\ref{tab:sens}), the score histogram (Fig.~\ref{fig:hist}), the sensitivity grid, the least-sure
+tables. Near-threshold misses noticed in development: Kiva 228 vs ``Kiva 228 by East West
+Hospitality'' (0.749), Brunswick Plantation 2503L (0.749): operator suffixes on Booking lower jac and tri.}
+
+% ==========================================================================
+\section*{AI Use Statement}
+\note{Answer honestly for the whole group. Facts on our side: Claude (Claude Code) wrote the Q2
+pipeline and diagnostics code (\texttt{hw2/q2\_pipeline.py}, \texttt{hw2/q2\_diagnostics.py}), ran the
+exploration, and produced this skeleton (equations, tables, figure extraction, notes). The group fills
+in the percentages; the report text must be the group's own.}
+
+\noindent 1. Tools used: \WRITE{}
+
+\smallskip\noindent 2. Split of the work (nearest 10\%):
+
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & Code: group \% & Code: AI \% & Report text: group \% & Report text: AI \% \\
+\midrule
+Question 1 & & & & \\
+Question 2 & & & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent 3. In this work we used generative AI tools for [tasks]. We did not use generative AI tools
+for [tasks]. A model [did / did not] generate or rewrite text in the report, and we [did / did not]
+give a model the assignment or a whole question to solve. We have reviewed all AI-assisted work:
+[elaborate]. We take responsibility for the final content of this submission, including text, code,
+tables and figures produced with the aid of generative AI.
+
+% ==========================================================================
+\ifnotes
+\clearpage
+\section*{Appendix (notes only, hidden by \texttt{\textbackslash notesfalse}): least-sure unlabeled decisions}
+The 15 accepted and 15 rejected listings closest to the decision boundary (boundary distance = how
+far $S$ or $S-\rho$ would have to move to flip the decision), as in the notebook output. The group
+judges which are wrong for rows 6--10.
+
+\begin{center}\scriptsize
+\renewcommand{\arraystretch}{1.1}
+\begin{tabularx}{\linewidth}{@{}l c r r r X X r c@{}}
+\toprule
+listing & acc. & bound. & $S$ & $\rho$ & Airbnb title & Booking name & d (m) & guests a / b \\
+\midrule
+\pid{50540033} & yes & 0.0 & 0.842 & 0.742 & Girassol Beach front Apartment, Quarteira & girassol quarteira beach apartment & 13 & 6 / 5 \\
+\pid{52062332} & yes & 0.0 & 0.75 & 0.612 & Kihei Kai Nani -Garden Lanai Steps From the Beach & kihei kai nani & 123 & 4 / 4 \\
+\pid{959858764987103379} & yes & 0.001 & 0.802 & 0.701 & Warta River Comfort Apartment & warta river comfy apartment & 158 & 4 / 4 \\
+\pid{1206317718362312601} & yes & 0.002 & 0.752 & 0.583 & La Vie JBR - Direct Beach Access \& Ain Dubai View & la vie dubai jbr & 40 & 4 / 4 \\
+\pid{660134268799227604} & yes & 0.002 & 0.752 & 0.608 & Stunning views \textbar{} Ski-in/out \textbar{} Pool \textbar{} Hot Tub \textbar{} BBQ & Ski-In-Out, Pool, Hot Tub, Sauna & 226 & 4 / 4 \\
+\pid{1106295892014067716} & yes & 0.003 & 0.753 & 0.459 & Spectacular Boulevard View, Opposite Dubai Mall & spectacular burj khalifa view opposite dubai mall & 102 & 10 / 10 \\
+\pid{41341290} & yes & 0.003 & 0.753 & 0.531 & Apartamentai Nida Amber & Nida Amber & 81 & 4 / 4 \\
+\pid{41683106} & yes & 0.004 & 0.754 & 0.59 & Casa Flavia-Beautiful flat close Vatican Museum & Casa Flavia - Beauty apartment close to Vatican Museum, Rome (updated prices 2025) & 149 & 4 / 4 \\
+\pid{45731611} & yes & 0.007 & 0.793 & 0.686 & Home in Beating Heart of old Town, with parking! & home with courtyard in beating heart of old town & 4 & 6 / 8 \\
+\pid{36934920} & yes & 0.009 & 0.759 & 0.494 & Private Pool, close to the beach! - AMI Sunset & ami sunset holmes beach & 4 & 6 / 6 \\
+\pid{1110208144446339702} & yes & 0.012 & 0.762 & 0.0 & 365 Cinnamon Beach \textbar{} Pet Friendly + 2 Pools! & 365 cinnamon beach palm coast & 194 & 8 / 8 \\
+\pid{638922218713703790} & yes & 0.013 & 0.763 & 0.109 & 4205 Courtyard Villa 2nd Floor N-Classic & 4205 courtyard villa 2nd fl n & 9 & 6 / 6, 6 \\
+\pid{26982403} & yes & 0.019 & 0.831 & 0.712 & Blueground \textbar{} Midtown, nr Times Sq, pool \& fitness & Blueground Midtown West AC nr Times Sq NYC-1759 & 8 & 2 / 2 \\
+\pid{1258940718523719178} & yes & 0.02 & 0.77 & 0.572 & Studio Located in the Heart of Copacabana & Apartment in the Heart of Copacabana & 220 & 4 / 4 \\
+\pid{993947834617885430} & yes & 0.02 & 0.835 & 0.715 & Renovated apartment Amaryllis - with balcony and s & penthouse amaryllis renovated with big balcony and sea view & 2 & 4 / 4 \\
+\midrule
+\pid{1149147630078721521} & no & 0.001 & 0.749 & 0.58 & Damac Penthouse, Boulevard Amman & DAMAC Penthouse & 66 & 6 / 5 \\
+\pid{17912151} & no & 0.001 & 0.749 & 0.0 & Kiva 228 & Kiva 228 by East West Hospitality & 43 & 10 / 10 \\
+\pid{42727696} & no & 0.001 & 0.749 & 0.6 & Brunswick Plantation Resort Studio 2503l W/ Pools & Brunswick Plantation Ground Floor 2503L & 4 & 4 / 4 \\
+\pid{29988048} & no & 0.002 & 0.748 & 0.61 & Apartaments App Piazza del Popolo in Rome & Domus in Piazza del Popolo, Rome (updated prices 2025) & 26 & 5 / 5 \\
+\pid{944149025200772048} & no & 0.002 & 0.921 & 0.823 & LOFT / New / SP / 40 M2 / Praça da República 1311 & LOFT / Novo / SP / 40 M2 / Praça da República 1311 & 20 & 2 / 2 \\
+\pid{1194969014962127470} & no & 0.005 & 0.962 & 0.867 & Flexhome 2-Story Townhome M2b - Fiserv+Gym+Parking & flexhome 2 story townhome m8 fiserv gym parking & 8 & 5 / 5 \\
+\pid{1006309897848076740} & no & 0.007 & 0.743 & 0.0 & T3-Bright Site & T3-Bright Sítio & 80 & 7 / 7 \\
+\pid{20013264} & no & 0.007 & 0.743 & 0.538 & RivApartmentsDowntowN Travel & RivApartmentsDowntowN Love & 8 & 4 / 4 \\
+\pid{925847737398390846} & no & 0.007 & 0.814 & 0.721 & ''The Oak'' in the heart of CBD & The Cedar in the heart of CBD & 3 & 2 / 2 \\
+\pid{32161949} & no & 0.008 & 0.742 & 0.177 & Golf Homes Benalmádena - Fully Equipped & golf homes benalmadena & 153 & 4 / 4 \\
+\pid{53808150} & no & 0.008 & 1.096 & 1.004 & KOZI Square New SGH Cozy Home LV5A & KOZI Square New SGH Cozy Home LV5A & 136 & 2 / 2 \\
+\pid{722210986290364543} & no & 0.008 & 0.78 & 0.688 & Cozy 1BR Apartment in Business Bay & comfortable 1br apartment in business bay with canal view & 29 & 3 / 3 \\
+\pid{1131972159730800815} & no & 0.01 & 0.775 & 0.686 & River Ridge 416A - 2 Suites, Seasonal Pool/Spa & river ridge 416a & 90 & 4 / 4 \\
+\pid{768758373483213260} & no & 0.01 & 1.065 & 0.974 & Trastevere Boutique Suite  Gym and Steam Shower & Trastevere Boutique Suite Rome with Gym and Steam Shower & 64 & 3 / 3 \\
+\pid{1045563993802721121} & no & 0.014 & 0.736 & 0.21 & N. Lost Key Landing 2B \textbar{} Deck, Grill \textbar{} MBG & north lost key landing 2b & 59 & 8 / 8 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\fi
+
+\end{document}
