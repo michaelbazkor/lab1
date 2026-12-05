@@ -21,3 +21,9 @@ __pycache__/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# HW2: course data and labels stay out of this public repo
+hw2/q2_*.csv
+hw2/explore/local_*.json
+*_fact_sheet.md
+Q2_findings.md
