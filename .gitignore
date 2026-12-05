@@ -27,3 +27,5 @@ hw2/q2_*.csv
 hw2/explore/local_*.json
 *_fact_sheet.md
 Q2_findings.md
+hw2/explore/dev_*
+hw2/q2_matches*.csv
