@@ -482,14 +482,13 @@ metres within $R=250$\,m,
 \[
 S=0.40\,\mathrm{cont}+0.40\,\mathrm{jac}+0.15\,g+0.05\,(1-d/R).
 \]
-This convex combination keeps $S\in[0,1]$ without rescaling; $S$ is a similarity score, not a
-probability. Component ablation showed that character trigrams and the two-entry indicator add noise
-or zero lift, while shifting 0.05 from distance to guest agreement (34/36 true pairs match) matches
-or betters six-term accuracy. Rank by decreasing $S$, decreasing review count (nulls last),
-increasing distance, then increasing hotel ID. Accept the top candidate only if $S\ge T=0.65$ and
-$S-\rho\ge M=0.08$, where $\rho$ is the best score with a different sorted name-token key, or zero
-if absent. Equal-name candidates are assumed duplicates; this may hide distinct units. No surviving
-or accepted candidate means no match. One Booking ID may serve multiple Airbnb IDs; the pipeline is
+The weights sum to 1, bounding $S\in[0,1]$ without rescaling; $S$ is not a probability. They
+prioritize names equally, reward capacity (34/36 true pairs agree), and mildly favor proximity.
+Rank by decreasing $S$, decreasing review count (nulls last), increasing distance, then
+increasing hotel ID. Accept the top candidate only if $S\ge T=0.65$ and $S-\rho\ge M=0.08$,
+where $\rho$ is the best score with a different sorted name-token key, or zero if absent.
+Equal-name candidates are assumed duplicates; this may hide distinct units. No surviving or
+accepted candidate means no match. One Booking ID may serve multiple Airbnb IDs; the pipeline is
 deterministic and uses PySpark transformations.
 
 \subsection{Results and sensitivity}
@@ -556,22 +555,18 @@ threshold 1,014; insufficient margin 32. Figure~\ref{fig:q2_results} shows that 
 rejected listings overlap in score.
 
 \paragraph{Threshold and rule choices.}
-Component ablation on the updated labels favored dropping trigrams and the two-entry penalty from
-our earlier six-term formula (raising labeled F1 from 0.853 to 0.870 and 5-fold CV F1 from 0.836 to
-0.870); although removing IDF gave 0.882 via a single labeled negative (Mulberry Cottage), an
-audit of all 54 differing unlabeled decisions showed 39 lost matches (mostly bilingual or distinctive
-names) against 15 gains (several generic-phrase collisions), so IDF was retained. At the selected
-margin ($M=0.08$), Figure~\ref{fig:q2_results} shows F1 of 0.848--0.870 for $T=0.60$--$0.70$. In the
-band $0.65\le S<0.70$, 41 unlabeled pairs are accepted (35 with matching capacity).
-Removing R1 recovers The Peaks~1 (F1 0.886, 31 TP), but adds 11 unlabeled pairs, 9 with matching
-capacity. R1 was retained to limit room-to-complex errors. These tentative, selected reviews do not
-establish generalization. Bedroom checks contradicted four of 18 checkable true pairs; shared
-operator wording limited description similarity.
+At the selected margin, Figure~\ref{fig:q2_results} shows F1 of 0.848--0.870 for
+$T=0.60$--$0.70$; 41 unlabeled pairs pass at 0.65 but not 0.70 (35 with matching capacity).
+Component ablations dropped trigrams and the two-entry penalty (F1 0.853 to 0.870), while an
+unlabeled diff audit retained IDF. Removing R1 recovers The Peaks~1 (F1 0.886), but adds 11
+unlabeled pairs, 9 with matching capacity. R1 was retained to limit room-to-complex errors.
+These tentative, selected reviews do not establish generalization. Bedroom checks contradicted
+four of 18 checkable true pairs; shared operator wording limited description similarity.
 
 \clearpage
 \subsection{Error analysis}
-The corrected labels identify six missed matches and three false positives; we add one borderline
-unlabeled decision to complete the ten. IDs refer to Airbnb listings. The proposed fixes require testing.
+The corrected labels identify six missed matches and three false positives; one borderline unlabeled
+case completes the ten. IDs refer to Airbnb listings. The proposed fixes require testing.
 \begin{enumerate}[leftmargin=*]
 \item \textbf{Montreuil --- missed} (\pid{1262110098198429389}). English/French titles share
 little beyond ``studio'' and ``II.'' The best candidate is wrong (0.367 vs.\ rival 0.347; true 0.334).
@@ -605,12 +600,10 @@ scores 0.702; one-sided D bypasses R3, and capacities differ (6/4).
 \item \textbf{Mulberry Cottage --- false positive} (\pid{970788353709375898}). ``Mulberry'' is
 137\,m away with capacities 6/4; score 0.697 (rival 0.437) passes.
 \emph{Fix to test:} require stronger capacity or unit evidence for borderline generic-name matches.
-\item \textbf{RivApartmentsDowntowN Travel --- provisional false positive, unlabeled} (\pid{20013264}).
-``RivApartmentsDowntowN Love'' (\pid{2785537}) at 8\,m (capacities 4/4) passes at score 0.654 (rival
-0.459) because IDF weights the shared brand heavily while the differing unit words ``Travel'' and
-``Love'' only slightly reduce Jaccard.
-\emph{Fix to test:} require distinguishing trailing unit words to agree when candidates share an
-operator or brand name.
+\item \textbf{RivApartmentsDowntowN Travel --- provisional FP, unlabeled} (\pid{20013264}).
+``RivApartmentsDowntowN Love'' (\pid{2785537}) at 8\,m (capacities 4/4) passes at 0.654 (rival
+0.459) because IDF weights the shared brand heavily over ``Travel'' vs.\ ``Love.''
+\emph{Fix to test:} require agreement on trailing unit words under a shared brand.
 \end{enumerate}
 
 \subsection{Discussion}
