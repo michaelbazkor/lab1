@@ -47,7 +47,7 @@ display(reasons_df.groupBy("reason").count().orderBy("reason"))
 # %% Sensitivity of the labeled F1 to the threshold and the margin (top and rival do not
 # depend on T or M, so one pass of match_details is enough)
 grid = spark.createDataFrame([(t, m) for t in (0.55, 0.60, 0.625, 0.65, 0.675, 0.70, 0.75, 0.80)
-                              for m in (0.0, 0.025, 0.05, 0.074, 0.1, 0.15)], "T double, M double")
+                              for m in (0.0, 0.025, 0.05, 0.08, 0.1, 0.15)], "T double, M double")
 lab_det = match_details(q2_labeled_df.select("property_id")).join(q2_labeled_df, "property_id")
 sens = (lab_det.crossJoin(grid)
         .withColumn("pred", F.when(F.col("best_hotel_id").isNotNull() & (F.col("score") >= F.col("T"))
@@ -73,7 +73,7 @@ ax.bar(hist["bin"], hist["not_matched"], width=BIN, align="edge", color="#b0b0b0
 ax.bar(hist["bin"], hist["matched"], width=BIN, align="edge", bottom=hist["not_matched"], color="#2a6fbb", label="matched")
 ax.axvline(T_ACCEPT, color="black", ls="--", lw=1, label=f"threshold {T_ACCEPT}")
 ax.set_xlim(0, 1)
-ax.set_xlabel("score of the best candidate, rescaled to [0, 1] (after hard rules)"); ax.set_ylabel("listings")
+ax.set_xlabel("score of the best candidate [0, 1] (after hard rules)"); ax.set_ylabel("listings")
 ax.set_title("Unlabeled listings: best-candidate score"); ax.legend(frameon=False)
 plt.tight_layout(); plt.show()
 

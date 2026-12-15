@@ -1,0 +1,638 @@
+% !TeX program = pdflatex
+% Working draft, 2026-12-14. Evidence: 05_submission/notebook.ipynb,
+% corrected 00_assignment/q2_labeled.csv, and relabel_2026-12-10 inspection outputs.
+% Earlier source is preserved in _archive/before_q1_restoration_2026-12-14/.
+% NeurIPS style, margins, font sizes and spacing are not modified.
+\documentclass{article}
+\usepackage[preprint]{neurips_2025}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{tikz}
+% The original notebook PNGs are included directly. Viewports select panels;
+% all ticks and legends are typeset at the template's normal text size.
+\tikzset{reportplot/.style={x=1pt,y=1pt,every node/.style={inner sep=0pt}}}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\newcommand{\pid}[1]{\texttt{#1}}
+\title{HW2: City Scores and Data Integration}
+% Author order matches the IDs in the submission archive.
+\author{Michael Bazkor\\327708400 \And Itay Shorian\\212291249
+\And Boaz Cohen\\328283873 \And Daniel Polyanovsky\\325654416}
+\begin{document}
+\maketitle
+
+\section{City Scores for Airbnb and Booking}
+\subsection*{1(a) How the score is calculated}
+We score each city from 0 to 100 using two measures: guest ratings and
+documented Wi-Fi. We calculate the score separately for Airbnb and Booking.
+For one city $c$ on one platform $d$, let $Q$ be its average normalized guest rating
+and let $W$ be the share of readable facility lists that mention Wi-Fi as
+available.
+\[
+ Q=\frac{1}{n^r}\sum_{i\in\mathcal R}\frac{r_i}{r_d^{\max}},
+ \qquad W=\frac{1}{n^w}\sum_{i\in\mathcal F}w_i,
+ \qquad S=70Q+30W.
+\]
+Here $i$ is a property, $\mathcal R$ the properties with valid ratings and $\mathcal F$ those with
+readable, nonempty facility lists. Their sizes are $n^r$ and $n^w$.
+We give guest ratings more weight as an overall measure of accommodation quality. Wi-Fi is one practical amenity.
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Input & Airbnb & Booking \\
+\midrule
+Property ID & \texttt{property\_id} & \texttt{hotel\_id} \\
+City key $c$ & \texttt{location}, else \texttt{breadcrumbs}; \texttt{country} & \texttt{city}, \texttt{country} \\
+Rating $r_i$, $r_d^{\max}$ & \texttt{ratings}; 5 & \texttt{review\_score}; 10 \\
+Wi-Fi indicator $w_i$ & Parsed \texttt{amenities} & \texttt{most\_popular\_facilities} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Guest ratings.} Divide each valid numeric rating ($0<r_i\le r_d^{\max}$) by the platform's maximum,
+then average the results. For example, $4.5/5$ and $9/10$ both give $0.9$. Comparing the platforms assumes that the same fraction of each rating scale
+has a similar meaning.
+
+\textbf{Documented Wi-Fi.} A readable, nonempty list gets 1 for Wi-Fi and 0 otherwise.
+We skip missing, empty and unreadable lists. We match Wi-Fi, Wi Fi or WiFi as whole words
+regardless of case, or Airbnb's \texttt{SYSTEM\_WI\_FI} code. We exclude negatives such as
+“no Wi-Fi” and Airbnb's “Not included” group. Booking's popular-facilities list can omit Wi-Fi
+even when it is available.
+
+\textbf{Which properties and cities are included.} For Airbnb, the first comma-separated part
+gives the city. If \texttt{country} is missing or blank, the last part gives the country.
+We normalize case, accents, punctuation and spaces, then match (country, city) exactly.
+We drop rows missing an ID or place name and IDs linked to multiple places. For repeat rows,
+we keep the row with the most usable inputs and break ties by hash. Matching by name can miss aliases
+or combine same-named cities within a country.
+
+On each platform we require at least 30 properties, 30 valid ratings and 30 usable facility
+lists. Each measure must cover at least 80\% of properties. With 30 independent observations,
+the worst-case standard error for either mean is $0.5/\sqrt{30}\approx0.091$. Of 7,609 eligible Airbnb and
+2,278 Booking cities, 775 qualify on both. We rank by unrounded score, highest first.
+Exact ties share a rank.
+
+\textbf{Worked example.} Osijek, Croatia, ranked first on both platforms.
+On Booking, 160 of its 178 properties had valid ratings and 177 had readable facility lists.
+Both meet the coverage rule. The score is $70(0.9557)+30(0.9661)=95.882$, or 95.88.
+
+\newpage
+\subsection*{1(b) Examining the Airbnb score}
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[reportplot]
+\node[anchor=south west] at (0.00,0.00) {\includegraphics[viewport=46.80bp 40.32bp 421.92bp 258.48bp,clip,width=159pt,height=94pt]{figures/plot1.png}};
+\draw[black!55,thin] (0,0) rectangle ++(159,94);
+\draw[black!70,thin] (15.87,0) -- ++(0,-2);
+\node[anchor=north] at (15.87,-3.00) {75};
+\draw[black!70,thin] (43.95,0) -- ++(0,-2);
+\node[anchor=north] at (43.95,-3.00) {80};
+\draw[black!70,thin] (72.02,0) -- ++(0,-2);
+\node[anchor=north] at (72.02,-3.00) {85};
+\draw[black!70,thin] (100.10,0) -- ++(0,-2);
+\node[anchor=north] at (100.10,-3.00) {90};
+\draw[black!70,thin] (128.18,0) -- ++(0,-2);
+\node[anchor=north] at (128.18,-3.00) {95};
+\draw[black!70,thin] (156.25,0) -- ++(0,-2);
+\node[anchor=north] at (156.25,-3.00) {100};
+\draw[black!70,thin] (0,0.62) -- ++(-2,0);
+\node[anchor=east] at (-3.00,0.62) {0};
+\draw[black!70,thin] (0,28.85) -- ++(-2,0);
+\node[anchor=east] at (-3.00,28.85) {40};
+\draw[black!70,thin] (0,57.39) -- ++(-2,0);
+\node[anchor=east] at (-3.00,57.39) {80};
+\draw[black!70,thin] (0,85.62) -- ++(-2,0);
+\node[anchor=east] at (-3.00,85.62) {120};
+\node[] at (79.50,-21.00) {City score};
+\node[rotate=90] at (-25.00,47.00) {Cities};
+\fill[white] (2.00,81.00) rectangle ++(50.00,11.00);
+\node[anchor=north west,text=red!65!black] at (6.00,84.00) {Median 94.95};
+\node[anchor=south west] at (201.00,0.00) {\includegraphics[viewport=475.92bp 40.32bp 851.04bp 258.48bp,clip,width=159pt,height=94pt]{figures/plot1.png}};
+\draw[black!55,thin] (201,0) rectangle ++(159,94);
+\draw[black!70,thin] (242.81,0) -- ++(0,-2);
+\node[anchor=north] at (242.81,-3.00) {100};
+\draw[black!70,thin] (308.73,0) -- ++(0,-2);
+\node[anchor=north] at (308.73,-3.00) {1,000};
+\draw[black!70,thin] (201,9.93) -- ++(-2,0);
+\node[anchor=east] at (198.00,9.93) {75};
+\draw[black!70,thin] (201,26.06) -- ++(-2,0);
+\node[anchor=east] at (198.00,26.06) {80};
+\draw[black!70,thin] (201,42.50) -- ++(-2,0);
+\node[anchor=east] at (198.00,42.50) {85};
+\draw[black!70,thin] (201,58.94) -- ++(-2,0);
+\node[anchor=east] at (198.00,58.94) {90};
+\draw[black!70,thin] (201,75.70) -- ++(-2,0);
+\node[anchor=east] at (198.00,75.70) {95};
+\draw[black!70,thin] (201,92.45) -- ++(-2,0);
+\node[anchor=east] at (198.00,92.45) {100};
+\node[] at (280.50,-21.00) {Listings (log scale)};
+\node[rotate=90] at (176.00,47.00) {City score};
+\end{tikzpicture}
+\caption{Original Airbnb score over 775 cities: distribution and association with listing count.}
+\label{fig:original_dist}
+\end{figure}
+
+Most scores fall in a narrow band (median 94.95, SD 3.45), so a small change can mean
+a large change in rank. Figure~\ref{fig:original_dist} shows a wider spread among cities with few listings.
+Osijek, Keflavik and Druskininkai lead with only 33--40 listings. Dinner Plain,
+Saint-Lary-Soulan and Boofzheim rank last, with documented Wi-Fi shares of 0.298, 0.314 and 0.425.
+
+Guest ratings vary much less than Wi-Fi shares ($\mathrm{SD}(Q)=0.0159$, $\mathrm{SD}(W)=0.1031$).
+Despite its smaller weight, Wi-Fi dominates the original ranking (Figure~\ref{fig:original_parts}).
+\begin{figure}[!htbp]
+\centering
+\begin{tabular}{@{}lcc@{}}
+ & Rating & Wi-Fi \\
+Rating & \colorbox[HTML]{B40426}{\textcolor{white}{\strut 1.000}} & \colorbox[HTML]{EED1C0}{\strut 0.163}\\
+Wi-Fi & \colorbox[HTML]{EED1C0}{\strut 0.163} & \colorbox[HTML]{B40426}{\textcolor{white}{\strut 1.000}}\\
+\end{tabular}\hfill
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Airbnb, 775 cities & Original & Fixed \\
+\midrule
+Drop Wi-Fi: rank correlation & 0.5625 & 0.9255\\
+Drop Wi-Fi: mean rank shift & 161.4 & 59.9\\
+Drop ratings: rank correlation & 0.8685 & 0.4293\\
+Drop ratings: mean rank shift & 83.7 & 186.5\\
+\bottomrule
+\end{tabular}
+\caption{Original component correlations and rank shifts after removing one component.}
+\label{fig:original_parts}
+\end{figure}
+\paragraph{Changes made.}
+We use shrinkage with $m=50$ to pull small-sample cities closer to the mean.
+For city $c$ on platform $d$, $\bar Q_d$ and $\bar W_d$ are unweighted means over the 775 shared cities.
+\[
+ Q'_{cd}=\frac{n^r_{cd}Q_{cd}+m\bar Q_d}{n^r_{cd}+m},\qquad
+ W'_{cd}=\frac{n^w_{cd}W_{cd}+m\bar W_d}{n^w_{cd}+m}.
+\]
+We chose $m=50$ to give the mean more weight in cities with fewer listings. It gets 62.5\% at 30 usable observations,
+33.3\% at 100, and 9.1\% at 500. We standardize each shrunk component $X'\in\{Q',W'\}$
+using its platform mean $\mu$ and sample standard deviation $s$. The 70/30 weights now apply to
+comparable variation: $z^X=(X'-\mu)/s$ and $S^{\rm fixed}=0.70z^Q+0.30z^W$.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[reportplot]
+\node[anchor=south west] at (0.00,0.00) {\includegraphics[viewport=46.80bp 40.32bp 426.24bp 258.48bp,clip,width=159pt,height=94pt]{figures/plot3.png}};
+\draw[black!55,thin] (0,0) rectangle ++(159,94);
+\draw[black!70,thin] (16.29,0) -- ++(0,-2);
+\node[anchor=north] at (16.29,-3.00) {$-4$};
+\draw[black!70,thin] (61.85,0) -- ++(0,-2);
+\node[anchor=north] at (61.85,-3.00) {$-2$};
+\draw[black!70,thin] (107.71,0) -- ++(0,-2);
+\node[anchor=north] at (107.71,-3.00) {0};
+\draw[black!70,thin] (153.27,0) -- ++(0,-2);
+\node[anchor=north] at (153.27,-3.00) {2};
+\draw[black!70,thin] (0,0.62) -- ++(-2,0);
+\node[anchor=east] at (-3.00,0.62) {0};
+\draw[black!70,thin] (0,17.06) -- ++(-2,0);
+\node[anchor=east] at (-3.00,17.06) {20};
+\draw[black!70,thin] (0,33.82) -- ++(-2,0);
+\node[anchor=east] at (-3.00,33.82) {40};
+\draw[black!70,thin] (0,50.26) -- ++(-2,0);
+\node[anchor=east] at (-3.00,50.26) {60};
+\draw[black!70,thin] (0,66.70) -- ++(-2,0);
+\node[anchor=east] at (-3.00,66.70) {80};
+\draw[black!70,thin] (0,83.45) -- ++(-2,0);
+\node[anchor=east] at (-3.00,83.45) {100};
+\node[] at (79.50,-21.00) {Fixed score};
+\node[rotate=90] at (-25.00,47.00) {Cities};
+\fill[white] (2.00,81.00) rectangle ++(50.00,11.00);
+\node[anchor=north west,text=red!65!black] at (6.00,84.00) {Median 0.09};
+\node[anchor=south west] at (201.00,0.00) {\includegraphics[viewport=470.88bp 40.32bp 851.04bp 258.48bp,clip,width=159pt,height=94pt]{figures/plot3.png}};
+\draw[black!55,thin] (201,0) rectangle ++(159,94);
+\draw[black!70,thin] (243.16,0) -- ++(0,-2);
+\node[anchor=north] at (243.16,-3.00) {100};
+\draw[black!70,thin] (308.51,0) -- ++(0,-2);
+\node[anchor=north] at (308.51,-3.00) {1,000};
+\draw[black!70,thin] (201,9.93) -- ++(-2,0);
+\node[anchor=east] at (198.00,9.93) {$-4$};
+\draw[black!70,thin] (201,36.92) -- ++(-2,0);
+\node[anchor=east] at (198.00,36.92) {$-2$};
+\draw[black!70,thin] (201,63.60) -- ++(-2,0);
+\node[anchor=east] at (198.00,63.60) {0};
+\draw[black!70,thin] (201,90.59) -- ++(-2,0);
+\node[anchor=east] at (198.00,90.59) {2};
+\node[] at (280.50,-21.00) {Listings (log scale)};
+\node[rotate=90] at (176.00,47.00) {Fixed score};
+\end{tikzpicture}
+\caption{Changed diagnostics after shrinkage and standardization: distribution and listing counts.}
+\label{fig:fixed}
+\end{figure}
+\clearpage
+\textbf{Results.} Removing ratings now changes ranks more than removing Wi-Fi (186.5 versus
+59.9 places on average). In Figure~\ref{fig:fixed} the scores now spread around zero instead of clustering near 100.
+Cities with few listings still show more variation. Component correlation
+moved only from 0.163 to 0.165, so we omit the nearly identical heatmap.
+\begin{center}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrllrrrr@{}}
+\toprule
+New & Old & City & Country & Properties & $Q'$ & $W'$ & $S^{\rm fixed}$ \\
+\midrule
+1   & 17  & Ioannina          & Greece       & 146 & 0.9744 & 0.9621 &  1.911 \\
+2   & 28  & Reykjavik         & Iceland      & 788 & 0.9725 & 0.9864 &  1.891 \\
+3   & 211 & Rovaniemi         & Finland      & 433 & 0.9767 & 0.9184 &  1.868 \\
+\midrule
+773 & 729 & Brinchang         & Malaysia     & 154 & 0.9043 & 0.8607 & -3.837 \\
+774 & 774 & Saint-Lary-Soulan & France       & 226 & 0.9292 & 0.4224 & -4.156 \\
+775 & 770 & Margate           & South Africa & 140 & 0.9096 & 0.6714 & -4.382 \\
+\bottomrule
+\end{tabular*}
+\end{center}
+The new top three have 146--788 listings, up from 33--40 for the original top three.
+Rovaniemi rises from rank~211 to~3 because its strong guest rating is no longer overshadowed
+by its shrunk Wi-Fi share ($W'=0.9184$). The bottom three have low ratings or sparse Wi-Fi documentation
+despite having 140--226 listings. Hong Kong falls from 571st to 768th despite strong shrunk Wi-Fi
+($W'=0.9639$) because its shrunk rating ($Q'=0.9139$) is low relative to Airbnb's norm.
+
+\subsection*{1(c) Comparing Airbnb and Booking}
+Applying the fixed equation separately to each platform gives rank correlation 0.5590 over all
+775 cities. Figure~\ref{fig:source_distributions} shows a mean absolute rank difference of
+160.6 (median 124, maximum 729). Both scores are centered at zero by construction.
+\begin{figure}[!htbp]
+\centering
+\begin{tikzpicture}[reportplot]
+\node[anchor=south west] at (0.00,0.00) {\includegraphics[viewport=40.32bp 37.44bp 491.04bp 229.68bp,clip,width=107pt,height=75pt]{figures/q1c_rank_diff_hist.png}};
+\draw[black!55,thin] (0.00,0.00) rectangle ++(107,75);
+\draw[black!70,thin] (5.13,0.00) -- ++(0,-2);
+\node[anchor=north] at (5.13,-3.00) {0};
+\draw[black!70,thin] (30.94,0.00) -- ++(0,-2);
+\node[anchor=north] at (30.94,-3.00) {200};
+\draw[black!70,thin] (56.75,0.00) -- ++(0,-2);
+\node[anchor=north] at (56.75,-3.00) {400};
+\draw[black!70,thin] (82.56,0.00) -- ++(0,-2);
+\node[anchor=north] at (82.56,-3.00) {600};
+\draw[black!70,thin] (0.00,0.56) -- ++(-2,0);
+\node[anchor=east] at (-3.00,0.56) {0};
+\draw[black!70,thin] (0.00,15.73) -- ++(-2,0);
+\node[anchor=east] at (-3.00,15.73) {20};
+\draw[black!70,thin] (0.00,30.62) -- ++(-2,0);
+\node[anchor=east] at (-3.00,30.62) {40};
+\draw[black!70,thin] (0.00,45.51) -- ++(-2,0);
+\node[anchor=east] at (-3.00,45.51) {60};
+\draw[black!70,thin] (0.00,60.67) -- ++(-2,0);
+\node[anchor=east] at (-3.00,60.67) {80};
+\node[] at (53.50,85.00) {\textbf{Absolute rank gap}};
+\node[rotate=90] at (-25.00,37.50) {Cities};
+\fill[white] (78.95,64.00) rectangle ++(27.50,10.00);
+\node[anchor=east,text=red!65!black] at (101.78,64.00) {160.6};
+\node[anchor=south west] at (130.00,0.00) {\includegraphics[viewport=28.08bp 23.04bp 301.68bp 240.48bp,clip,width=59pt,height=75pt]{figures/q1c_violins.png}};
+\draw[black!55,thin] (130.00,0.00) rectangle ++(59,75);
+\draw[black!70,thin] (141.65,0.00) -- ++(0,-2);
+\node[anchor=north] at (141.65,-3.00) {A};
+\draw[black!70,thin] (177.05,0.00) -- ++(0,-2);
+\node[anchor=north] at (177.05,-3.00) {B};
+\draw[black!70,thin] (130.00,68.79) -- ++(-2,0);
+\node[anchor=east] at (127.00,68.79) {2};
+\draw[black!70,thin] (130.00,48.43) -- ++(-2,0);
+\node[anchor=east] at (127.00,48.43) {0};
+\draw[black!70,thin] (130.00,28.06) -- ++(-2,0);
+\node[anchor=east] at (127.00,28.06) {$-2$};
+\draw[black!70,thin] (130.00,7.45) -- ++(-2,0);
+\node[anchor=east] at (127.00,7.45) {$-4$};
+\node[] at (159.50,85.00) {\textbf{Fixed score}};
+\node[anchor=south west] at (219.00,0.00) {\includegraphics[viewport=339.12bp 23.04bp 612.00bp 240.48bp,clip,width=59pt,height=75pt]{figures/q1c_violins.png}};
+\draw[black!55,thin] (219.00,0.00) rectangle ++(59,75);
+\draw[black!70,thin] (230.67,0.00) -- ++(0,-2);
+\node[anchor=north] at (230.67,-3.00) {A};
+\draw[black!70,thin] (266.17,0.00) -- ++(0,-2);
+\node[anchor=north] at (266.17,-3.00) {B};
+\draw[black!70,thin] (219.00,64.07) -- ++(-2,0);
+\node[anchor=east] at (216.00,64.07) {0.95};
+\draw[black!70,thin] (219.00,50.41) -- ++(-2,0);
+\node[anchor=east] at (216.00,50.41) {0.90};
+\draw[black!70,thin] (219.00,36.75) -- ++(-2,0);
+\node[anchor=east] at (216.00,36.75) {0.85};
+\draw[black!70,thin] (219.00,23.34) -- ++(-2,0);
+\node[anchor=east] at (216.00,23.34) {0.80};
+\draw[black!70,thin] (219.00,9.69) -- ++(-2,0);
+\node[anchor=east] at (216.00,9.69) {0.75};
+\node[] at (248.50,85.00) {\textbf{Shrunk rating}};
+\node[anchor=south west] at (302.00,0.00) {\includegraphics[viewport=650.16bp 23.04bp 923.04bp 240.48bp,clip,width=59pt,height=75pt]{figures/q1c_violins.png}};
+\draw[black!55,thin] (302.00,0.00) rectangle ++(59,75);
+\draw[black!70,thin] (313.67,0.00) -- ++(0,-2);
+\node[anchor=north] at (313.67,-3.00) {A};
+\draw[black!70,thin] (349.17,0.00) -- ++(0,-2);
+\node[anchor=north] at (349.17,-3.00) {B};
+\draw[black!70,thin] (302.00,72.27) -- ++(-2,0);
+\node[anchor=east] at (299.00,72.27) {1.0};
+\draw[black!70,thin] (302.00,48.68) -- ++(-2,0);
+\node[anchor=east] at (299.00,48.68) {0.8};
+\draw[black!70,thin] (302.00,25.08) -- ++(-2,0);
+\node[anchor=east] at (299.00,25.08) {0.6};
+\draw[black!70,thin] (302.00,1.24) -- ++(-2,0);
+\node[anchor=east] at (299.00,1.24) {0.4};
+\node[] at (331.50,85.00) {\textbf{Shrunk Wi-Fi}};
+\end{tikzpicture}
+\caption{Absolute rank differences for 775 cities (mean in red) and distributions of the fixed scores and shrunk components for Airbnb (A) and Booking (B).}
+\label{fig:source_distributions}
+\end{figure}
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}{0.63\linewidth}\centering
+\begin{tikzpicture}[reportplot]
+\node[anchor=south west] at (0.00,0.00) {\includegraphics[viewport=46.80bp 36.72bp 424.08bp 373.68bp,clip,width=215pt,height=143pt]{figures/q1c_rank_scatter.png}};
+\draw[black!55,thin] (0,0) rectangle ++(215,143);
+\draw[black!70,thin] (0.41,0) -- ++(0,-2);
+\node[anchor=north] at (0.41,-3.00) {0};
+\draw[black!70,thin] (54.98,0) -- ++(0,-2);
+\node[anchor=north] at (54.98,-3.00) {200};
+\draw[black!70,thin] (109.55,0) -- ++(0,-2);
+\node[anchor=north] at (109.55,-3.00) {400};
+\draw[black!70,thin] (164.12,0) -- ++(0,-2);
+\node[anchor=north] at (164.12,-3.00) {600};
+\draw[black!70,thin] (191.20,0) -- ++(0,-2);
+\node[anchor=north] at (191.20,-3.00) {700};
+\draw[black!70,thin] (0,0.61) -- ++(-2,0);
+\node[anchor=east] at (-3.00,0.61) {0};
+\draw[black!70,thin] (0,36.67) -- ++(-2,0);
+\node[anchor=east] at (-3.00,36.67) {200};
+\draw[black!70,thin] (0,73.03) -- ++(-2,0);
+\node[anchor=east] at (-3.00,73.03) {400};
+\draw[black!70,thin] (0,109.08) -- ++(-2,0);
+\node[anchor=east] at (-3.00,109.08) {600};
+\draw[black!70,thin] (0,127.11) -- ++(-2,0);
+\node[anchor=east] at (-3.00,127.11) {700};
+\node[] at (107.50,-21.00) {Airbnb rank};
+\node[rotate=90] at (-25.00,71.50) {Booking rank};
+\fill[white] (147.00,125.00) rectangle ++(66.00,17.00);
+\draw[green!45!black,line width=0.65pt] (0.87,2.49) circle (1.9pt);
+\draw[green!45!black,line width=0.65pt] (3.32,2.31) circle (1.9pt);
+\draw[green!45!black,line width=0.65pt] (4.96,1.59) circle (1.9pt);
+\draw[green!45!black,line width=0.65pt] (5.50,1.22) circle (1.9pt);
+\draw[green!45!black,line width=0.65pt] (11.49,0.86) circle (1.9pt);
+\draw[green!45!black,line width=0.65pt] (13.12,0.68) circle (1.9pt);
+\draw[dashed,thin] (188,125.5) -- (214,142.4);
+\fill[white] (175.61,24.14) rectangle ++(25.44,4.28);
+\fill[white] (157.15,12.83) rectangle ++(23.39,3.97);
+\fill[white] (187.10,6.72) rectangle ++(14.36,3.97);
+\draw[red!65!black] (205,22) -- (184,34);
+\node[anchor=east,text=red!65!black] at (182.00,34.00) {Ko\l{}obrzeg};
+\draw[red!65!black] (185,11) -- (150,19);
+\node[anchor=east,text=red!65!black] at (148.00,19.00) {Dziwn\'{o}w};
+\draw[red!65!black] (206,5) -- (180,6);
+\node[anchor=east,text=red!65!black] at (178.00,6.00) {Biha\'{c}};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}{0.35\linewidth}\centering
+\begin{tabular}{@{}lrr@{}}
+\multicolumn{3}{c}{\textbf{\textcolor{green!40!black}{Pareto front}}}\\
+\toprule
+City & Airbnb & Booking \\
+\midrule
+Ioannina & 1 & 11\\
+Bled & 10 & 10\\
+Druskininkai & 16 & 6\\
+Osijek & 18 & 4\\
+Makarska & 40 & 2\\
+Trebinje & 46 & 1\\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\caption{Ranks for 48 cities: the union of both top-25 lists, the three largest disagreements (red) and the Pareto front (green).}
+\label{fig:ranks}
+\end{figure}
+\clearpage
+Only four cities appear in both top-25 lists. Moderate agreement is plausible because the sources
+cover different properties and rating populations. Figure~\ref{fig:ranks} focuses on destinations a traveler
+might shortlist and includes the largest disagreements. A Pareto-front city has no other city
+ranked strictly better in both sources.
+
+\textbf{The three largest disagreements.} Each pair below gives Airbnb first and Booking second.
+\begin{center}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+City & Ranks & Gap & Properties & Rating $z^Q$ & Wi-Fi $z^W$ \\
+\midrule
+Biha\'{c} & 754/25 & 729 & 60/208 & $-2.78/1.75$ & $0.62/0.66$ \\
+Ko\l{}obrzeg & 752/122 & 630 & 249/1,738 & $-2.47/1.26$ & $0.08/{-0.44}$ \\
+Dziwn\'{o}w & 677/58 & 619 & 58/337 & $-1.11/1.67$ & $-0.32/{-0.10}$ \\
+\bottomrule
+\end{tabular*}
+\end{center}
+All three cities fall below Airbnb's rating norm but above Booking's. The gap in rating z-scores is at least 2.78 in each case, while Wi-Fi z-scores differ by at most 0.52. Figure~\ref{fig:source_distributions} shows narrower Airbnb ratings, so small absolute
+rating differences carry greater standardized influence on Airbnb.
+
+\textbf{Which source would we trust?} We lean toward Booking. Its ratings separate cities more,
+and all three disagreement cases have more Booking observations. This does not prove greater
+accuracy. Inventory and reporting differ, and neither score covers attractions, prices or transport.
+
+\section{Data Integration}
+\subsection{Pipeline}
+\paragraph{Preparation.}
+The 2,060 requested Airbnb IDs map to 2,326 rows, including locale copies. \\We retain one per ID,
+preferring non-null latitude, then title, then the smallest URL. \\Coordinates and guests are cast
+from strings; \texttt{description\_items} is parsed for a room flag. Names use
+\texttt{listing\_title}. Booking uses \texttt{coordinates.lan/lon}; excluding 3,092 rows without
+coordinates leaves $N_B=3{,}236{,}299$. Names use \texttt{title}, else the URL slug (titles were
+missing in 34\% of the explored 300\,m candidate pairs). Capacities come from \texttt{availability},
+using \texttt{max\_number\_of\_guests} or its alternate string field; array size proxies room types.
+
+Names are lowercased and accent-folded, price-update suffixes and partner codes removed, digits
+separated from letters, and non-\texttt{a--z0--9} characters removed. Glued unit codes are also
+saved separately before splitting. A trailing ``by operator'' is stripped from Booking when its
+tokens overlap \texttt{managed\_by}. Airbnb's last token is dropped only for a 50-character title
+with multiple tokens when it is nonnumeric and either one character long or occurs in at most
+two Booking names. City tokens are removed from both names unless this empties the Booking name.
+These heuristics reduce formatting noise but can lose meaningful words.
+
+\paragraph{Blocking.}
+The cell $c(p)=(\lfloor\mathrm{lat}_p/0.01\rfloor,\lfloor\mathrm{lon}_p/0.01\rfloor)$ joins each
+Airbnb point to Booking points in its cell and eight neighbors. Exact haversine distance then
+keeps pairs within $R=250$\,m. All 36 corrected true pairs survive (maximum 118.7\,m; median
+12.9\,m). The radius allows coordinate disagreement while limiting work: 148,267 pairs instead
+of 6,472,598,000 for the 2,000 unlabeled listings, a 99.9977\% reduction. Mean candidates are
+74.1, median 48; 131 listings have none. The fixed grid's coverage is latitude-dependent.
+
+\paragraph{Features and exclusions.}
+Let $A,B$ be distinct normalized name tokens after city handling. Set
+$w(t)=\ln[(N_B+1)/(\mathrm{df}(t)+1)]$ and $W(X)=\sum_{t\in X}w(t)$, where document frequency
+is computed across eligible Booking names before pair-specific city removal; unseen words have
+$\mathrm{df}=0$. The name signals are
+\[
+\mathrm{cont}=\frac{W(A\cap B)}{\min(W(A),W(B))},\qquad
+\mathrm{jac}=\frac{W(A\cap B)}{W(A\cup B)}.
+\]
+Weighted fractions with zero denominators are zero. Containment tolerates title expansion and
+Jaccard penalizes extra words. IDF emphasizes distinctive property words; neither resolves
+translation, and an ablation removing character trigrams improved labeled CV performance.
+\clearpage
+Before scoring we apply:
+\begin{center}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Rule & Reject when \\
+\midrule
+R1 & Airbnb's first description item identifies a room; avoids room-to-hotel matches. \\
+R2 & Both names have numbers and neither numeric set contains the other (206 vs.\ 406). \\
+R3 & Both have unit letters or glued codes, but the respective sets are disjoint (LV5A vs.\ LV5B). \\
+R4 & Airbnb has a number not followed by a quantity word (e.g., br, pax), but Booking has no number. \\
+R5 & Booking has at least three availability entries, used as a hotel/complex proxy. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+R1 and R5 are conservative proxies, not definitions of a match: a room can have a counterpart,
+and multiple availability entries need not denote different properties.
+
+\paragraph{Score and decision.}
+With $g=1$ for agreement with any Booking capacity (missing data give 0) and distance $d$ in
+metres within $R=250$\,m,
+\[
+S=0.40\,\mathrm{cont}+0.40\,\mathrm{jac}+0.15\,g+0.05\,(1-d/R).
+\]
+This convex combination keeps $S\in[0,1]$ without rescaling; $S$ is a similarity score, not a
+probability. Component ablation showed that character trigrams and the two-entry indicator add noise
+or zero lift, while shifting 0.05 from distance to guest agreement (34/36 true pairs match) matches
+or betters six-term accuracy. Rank by decreasing $S$, decreasing review count (nulls last),
+increasing distance, then increasing hotel ID. Accept the top candidate only if $S\ge T=0.65$ and
+$S-\rho\ge M=0.08$, where $\rho$ is the best score with a different sorted name-token key, or zero
+if absent. Equal-name candidates are assumed duplicates; this may hide distinct units. No surviving
+or accepted candidate means no match. One Booking ID may serve multiple Airbnb IDs; the pipeline is
+deterministic and uses PySpark transformations.
+
+\subsection{Results and sensitivity}
+On the corrected set of 60 labeled listings (36 true matches), the matcher has 30 true
+positives, 3 false positives and 6 false negatives. Precision is 0.909, recall is 0.833 and F1
+is 0.870. \\The unlabeled set contains 2,000 listings, of which 418 (20.90\%) receive a match.
+
+\begin{figure}[!htbp]
+\centering
+\begin{minipage}{0.51\linewidth}\centering
+\begin{tikzpicture}[reportplot]
+\node[anchor=south west] at (0.00,0.00) {\includegraphics[viewport=51.56bp 42.12bp 557.28bp 225.84bp,clip,width=163pt,height=76pt]{figures/q2_score_hist.png}};
+\draw[black!55,thin] (0,0) rectangle ++(163,76);
+\draw[black!70,thin] (0.00,0) -- ++(0,-2);
+\node[anchor=north] at (0.00,-3.00) {0};
+\draw[black!70,thin] (32.60,0) -- ++(0,-2);
+\node[anchor=north] at (32.60,-3.00) {0.2};
+\draw[black!70,thin] (65.20,0) -- ++(0,-2);
+\node[anchor=north] at (65.20,-3.00) {0.4};
+\draw[black!70,thin] (97.80,0) -- ++(0,-2);
+\node[anchor=north] at (97.80,-3.00) {0.6};
+\draw[black!70,thin] (130.40,0) -- ++(0,-2);
+\node[anchor=north] at (130.40,-3.00) {0.8};
+\draw[black!70,thin] (163.00,0) -- ++(0,-2);
+\node[anchor=north] at (163.00,-3.00) {1};
+\draw[black!70,thin] (0,0.00) -- ++(-2,0);
+\node[anchor=east] at (-3.00,0.00) {0};
+\draw[black!70,thin] (0,17.78) -- ++(-2,0);
+\node[anchor=east] at (-3.00,17.78) {40};
+\draw[black!70,thin] (0,35.56) -- ++(-2,0);
+\node[anchor=east] at (-3.00,35.56) {80};
+\draw[black!70,thin] (0,53.33) -- ++(-2,0);
+\node[anchor=east] at (-3.00,53.33) {120};
+\draw[black!70,thin] (0,71.11) -- ++(-2,0);
+\node[anchor=east] at (-3.00,71.11) {160};
+\node[] at (81.50,-21.00) {Best score};
+\node[rotate=90] at (-25.00,38.00) {Listings};
+\fill[white] (63.00,50.00) rectangle ++(40.00,24.00);
+\node[anchor=east] at (102.50,66.00) {$T=0.65$};
+\node[text=black] at (47.00,62.00) {Unmatched};
+\node[text=blue!65!black] at (135.00,56.00) {Matched};
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}{0.48\linewidth}\centering
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+$T\backslash M$ & 0 & .025 & .08 & .15 \\
+\midrule
+.55 & .845 & .857 & .870 & .853 \\
+.60 & .845 & .857 & .870 & .853 \\
+.65 & .857 & .857 & \textbf{.870} & .853 \\
+.70 & .836 & .836 & .848 & .831 \\
+.75 & .825 & .825 & .825 & .806 \\
+.80 & .800 & .800 & .800 & .780 \\
+\bottomrule
+\end{tabular}
+\end{minipage}
+\caption{Best surviving scores on unlabeled listings (left); F1 on corrected labels across thresholds $T$ and margins $M$ (right). Grey scores above $T$ fail the rival margin. Bold: $T=0.65$, $M=0.08$.}
+\label{fig:q2_results}
+\end{figure}
+
+Rejections: no nearby candidate 131; room 183; all candidates fail other rules 222; score below
+threshold 1,014; insufficient margin 32. Figure~\ref{fig:q2_results} shows that accepted and
+rejected listings overlap in score.
+
+\paragraph{Threshold and rule choices.}
+Component ablation on the updated labels favored dropping trigrams and the two-entry penalty from
+our earlier six-term formula (raising labeled F1 from 0.853 to 0.870 and 5-fold CV F1 from 0.836 to
+0.870); although removing IDF gave 0.882 via a single labeled negative (Mulberry Cottage), an
+audit of all 54 differing unlabeled decisions showed 39 lost matches (mostly bilingual or distinctive
+names) against 15 gains (several generic-phrase collisions), so IDF was retained. At the selected
+margin ($M=0.08$), Figure~\ref{fig:q2_results} shows F1 of 0.848--0.870 for $T=0.60$--$0.70$. In the
+band $0.65\le S<0.70$, 41 unlabeled pairs are accepted (35 with matching capacity).
+Removing R1 recovers The Peaks~1 (F1 0.886, 31 TP), but adds 11 unlabeled pairs, 9 with matching
+capacity. R1 was retained to limit room-to-complex errors. These tentative, selected reviews do not
+establish generalization. Bedroom checks contradicted four of 18 checkable true pairs; shared
+operator wording limited description similarity.
+
+\clearpage
+\subsection{Error analysis}
+The corrected labels identify six missed matches and three false positives; we add one borderline
+unlabeled decision to complete the ten. IDs refer to Airbnb listings. The proposed fixes require testing.
+\begin{enumerate}[leftmargin=*]
+\item \textbf{Montreuil --- missed} (\pid{1262110098198429389}). English/French titles share
+little beyond ``studio'' and ``II.'' The best candidate is wrong (0.367 vs.\ rival 0.347; true 0.334).
+\emph{Fix to test:} language-aware normalization using the supplied data, avoiding a global
+threshold reduction that admits unrelated studios.
+\item \textbf{Ponte Vecchio --- missed} (\pid{4751284}). ``Florence'' is removed but ``Firenze''
+is retained. A 154\,m neighbor scores 0.737 against a 0.697 rival (true candidate 0.694 at 9\,m),
+causing margin rejection. \emph{Fix to test:} dataset-derived city aliases and locally discriminative words.
+\item \textbf{The Peaks 1 --- missed} (\pid{751968372447118337}). ``Private room in cabin''
+triggers R1; the true candidate would otherwise pass at 0.712.
+\emph{Fix to test:} use unit evidence to distinguish separately listed cabins from rooms inside
+larger properties, rather than remove R1 universally.
+\item \textbf{Baltischer Hof 27 --- missed} (\pid{48222117}). Booking's generic NOVASOL slug
+omits unit 27, triggering R4 (true score 0.249; best passing 0.201); nearby ads share coordinates.
+\emph{Fix to test:} corroborate the unit using other provided fields; proximity alone is insufficient.
+\item \textbf{Brookline \#36 --- missed} (\pid{17655350}). Marketing titles share essentially
+only ``36'' (score 0.135); sibling units also occur about 12\,m away.
+\emph{Fix to test:} upweight an unambiguous matching unit number after checking siblings and
+operator evidence, rather than accept any numeric overlap.
+\item \textbf{Diamant, Ba\v{s}ka Voda --- missed} (\pid{25995498}). ``A-15214-a Three bedroom
+apartment with balcony and'' does not resemble ``diamant''; R4/R5 reject it (true 0.199). One of
+five Booking options is a three-bedroom, eight-guest apartment.
+\emph{Fix to test:} compare specific room options and establish same-unit identity before
+relaxing the multi-option exclusion.
+\item \textbf{Rova--Dana --- false positive} (\pid{32323946}). ``Rova Apartment'' shares the
+complex name but omits ``Dana'' (score 0.769; rival 0.335).
+\emph{Fix to test:} require corroboration of distinctive unit-name words after a shared complex name.
+\item \textbf{Ocean Club 206 --- false positive} (\pid{17385879}). ``Ocean Club Villas D206''
+scores 0.702; one-sided D bypasses R3, and capacities differ (6/4).
+\emph{Fix to test:} require further unit evidence when a letter appears on only one side.
+\item \textbf{Mulberry Cottage --- false positive} (\pid{970788353709375898}). ``Mulberry'' is
+137\,m away with capacities 6/4; score 0.697 (rival 0.437) passes.
+\emph{Fix to test:} require stronger capacity or unit evidence for borderline generic-name matches.
+\item \textbf{RivApartmentsDowntowN Travel --- provisional false positive, unlabeled} (\pid{20013264}).
+``RivApartmentsDowntowN Love'' (\pid{2785537}) at 8\,m (capacities 4/4) passes at score 0.654 (rival
+0.459) because IDF weights the shared brand heavily while the differing unit words ``Travel'' and
+``Love'' only slightly reduce Jaccard.
+\emph{Fix to test:} require distinguishing trailing unit words to agree when candidates share an
+operator or brand name.
+\end{enumerate}
+
+\subsection{Discussion}
+\paragraph{Failures retained.}
+We accept misses from translation and missing unit evidence rather than fit exceptions to
+individual IDs. R1 remains despite The Peaks 1 because its ablation exposed room-to-complex
+errors. The margin avoids Ponte Vecchio's higher-scoring wrong candidate. Lowering the threshold
+admits Ocean Club and Mulberry errors for plausible recall gains. R5 and equal-name grouping
+remain imperfect proxies. These tradeoffs should be evaluated on an independent labeled set.
+
+\paragraph{Evaluation without supplied labels.}
+Using only the supplied datasets, two reviewers would independently inspect accepted pairs
+across score, margin and geography, adjudicating unit identity and recording uncertainty.
+Oversampling borderline cases requires stratum weights for population precision. Recall also
+requires sampling rejections by reason and searching for counterparts beyond 250\,m, so blocking
+failures can be detected. Estimated correct and missed matches would yield metrics with sampling
+uncertainty. A development audit could guide changes; an untouched sample would evaluate the
+final system. Histograms, sensitivity and many-to-one assignments diagnose issues but do not
+measure accuracy.
+
+\clearpage
+% AI Use Statement (assignment pp. 8-9).
+% The previous statement is in _archive/before_ai_statement_2026-12-14/main.tex.
+\input{AI_use_statement_template.tex}
+\end{document}

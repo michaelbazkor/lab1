@@ -7,15 +7,11 @@ from pyspark.sql import Window
 
 R_MAX_M   = 250.0   # candidate radius: all labeled true pairs are <= 119 m apart
 CELL_DEG  = 0.01    # grid cell (~1.1 km N-S); a 3x3 neighbourhood always covers R_MAX_M
-W_CONT, W_JAC, W_TRI = 0.4, 0.3, 0.3          # name similarity mix
-W_GUESTS, W_MULTI, W_DIST = 0.15, 0.10, 0.10  # bonus / penalties
-SCORE_MIN = -(W_MULTI + W_DIST)               # raw floor (-0.20)
-SCORE_MAX = W_CONT + W_JAC + W_TRI + W_GUESTS # raw ceiling (1.15)
-# the score is rescaled linearly to [0, 1]. T: accepted pairs in the hand-checked unlabeled band
-# 0.65-0.70 were right about 60% of the time, above F1/2, so accepting them raises the expected F1.
-# M: the old raw margin 0.10 on the new scale.
+W_CONT, W_JAC = 0.40, 0.40    # IDF-weighted containment and Jaccard on city-free name tokens
+W_GUESTS, W_DIST = 0.15, 0.05 # guest-capacity match and proximity (1 - dist_m / R_MAX_M)
+# 4-term convex score directly in [0, 1] (weights sum to 1; trigrams and multi-room dropped via ablation).
 T_ACCEPT  = 0.65
-MARGIN    = 0.10 / (SCORE_MAX - SCORE_MIN)                 # = 0.074
+MARGIN    = 0.08
 MAX_ROOM_TYPES = 2  # 3+ room types on Booking = a hotel/complex, never one Airbnb unit
 # switches for the error-analysis fixes (all on in the final pipeline; toggled only in the ablation)
 FIX_TRUNC    = True     # drop the cut-off last word only at exactly 50 chars and if it is rare
@@ -181,16 +177,6 @@ def candidates(a):
             .drop("cy", "cx"))
 
 # %% Pair features
-def jaccard(x, y):
-    u = F.size(F.array_union(x, y))
-    return F.when(u > 0, F.size(F.array_intersect(x, y)) / u).otherwise(F.lit(0.0))
-
-def trigrams(tok_col):
-    """Set of character 3-grams of the joined tokens (tolerates typos and glued words)."""
-    s = F.concat(F.lit(" "), F.array_join(tok_col, " "), F.lit(" "))
-    return F.array_distinct(F.transform(F.sequence(F.lit(1), F.greatest(F.length(s) - 2, F.lit(1))),
-                                        lambda i: F.substring(s, i, 3)))
-
 def wsum(m, keys):
     """Sum of idf weights (from map m) over the given tokens."""
     return F.aggregate(keys, F.lit(0.0), lambda acc, k: acc + F.coalesce(F.element_at(m, k), F.lit(0.0)))
@@ -234,7 +220,6 @@ def pair_features(listings_df, **_ignored):
         # idf-weighted Jaccard: penalises extra distinctive words on either side
         .withColumn("name_jac", F.when(F.col("w_a") + F.col("w_b") - F.col("w_i") > 0,
                                        F.col("w_i") / (F.col("w_a") + F.col("w_b") - F.col("w_i"))).otherwise(F.lit(0.0)))
-        .withColumn("name_tri", jaccard(trigrams(F.col("ta")), trigrams(F.col("tb"))))
         # unit numbers, unit letters and (FIX_CODES) glued unit codes must agree:
         # "Ocean Club 206" is not "Ocean Club 406", "F17" is not "D17", "LV5A" is not "LV5B"
         .withColumn("num_conflict", ((F.size(numA) > 0) & (F.size(numB) > 0)
@@ -245,18 +230,16 @@ def pair_features(listings_df, **_ignored):
         # Airbnb names a unit ("Ocean Club 206") but the Booking name has no number at all
         .withColumn("missing_unit", (F.size(unitA) > 0) & (F.size(numB) == 0))
         .withColumn("guests_match", F.coalesce(F.array_contains("bguests", F.col("aguests")), F.lit(False)))
-        .withColumn("multi_room", F.col("n_rooms") == 2)
         .withColumn("bkey", F.array_join(F.array_sort("tb"), " ")))
     return c
 
 # %% Score and decision
 def score_col():
-    """Hand-set score, rescaled linearly from [-0.20, 1.15] to [0, 1]."""
-    name = W_CONT * F.col("name_cont") + W_JAC * F.col("name_jac") + W_TRI * F.col("name_tri")
-    raw = (name + W_GUESTS * F.col("guests_match").cast("double")
-           - W_MULTI * F.col("multi_room").cast("double")
-           - W_DIST * F.col("dist_m") / R_MAX_M)
-    return (raw - SCORE_MIN) / (SCORE_MAX - SCORE_MIN)
+    """4-term convex score directly in [0, 1]."""
+    return (W_CONT * F.col("name_cont")
+            + W_JAC * F.col("name_jac")
+            + W_GUESTS * F.col("guests_match").cast("double")
+            + W_DIST * (1.0 - F.col("dist_m") / F.lit(R_MAX_M)))
 
 def match_details(listings_df):
     p = (pair_features(listings_df)
@@ -278,4 +261,4 @@ def match_details(listings_df):
             .select("property_id", F.col("hotel_id").alias("best_hotel_id"), "score", "rival_score",
                     F.coalesce("accept", F.lit(False)).alias("accept"),
                     "atitle", "bname_raw", "dist_m", "aguests", "bguests", "n_rooms",
-                    "name_cont", "name_jac", "name_tri"))
+                    "name_cont", "name_jac"))
